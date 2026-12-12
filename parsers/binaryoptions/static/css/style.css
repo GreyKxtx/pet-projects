@@ -1,0 +1,68 @@
+:root {
+    box-sizing: border-box;
+    font-family: -apple-system, BlinkMacSystemFont, 'Trebuchet MS', Roboto, Ubuntu, sans-serif;
+    color: #ffffff;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background: #131722;
+}
+
+
+main {
+    display: grid;
+    width: 100%;
+    padding: 0 calc(var(--gap-size) * 0.5);
+    grid-template-columns: 1fr 1fr;
+    grid-gap: var(--gap-size);
+}
+
+
+#advanced-chart {
+    min-height: 75vh;
+}
+
+#technical-analysis {
+
+    padding: 20px;
+    width: 100%;
+    height: 500px;
+    min-height: 500px;
+    /* Высота автоматически подстраивается под контент */
+}
+
+/* Контейнер для #top-stories и #economic-calendar */
+#content-container {
+    display: flex;
+    width: 100%;
+    height: auto;
+    /* Высота автоматически подстраивается под контент */
+}
+
+/* Стили для #top-stories и #economic-calendar */
+#top-stories,
+#economic-calendar {
+    background-color: #131722;
+    /* Установите свой фон */
+    padding: 20px;
+    width: 50%;
+    /* Занимает половину контейнера */
+    height: 15%;
+    /* Чтобы элементы не были сплюснутыми */
+    min-height: 500px;
+}
+
+/* Если нужно, можно задать отступ между #top-stories и #economic-calendar */
+#top-stories {
+    margin-right: 10px;
+    /* Пробел между двумя секциями */
+}

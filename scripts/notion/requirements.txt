@@ -1,0 +1,9 @@
+# CompanyOS Requirements
+# Зависимости для полноценной системы управления бизнесом в Notion
+
+# Core dependencies
+notion-client>=2.2.1
+python-dotenv>=1.0.0
+
+# Optional development dependencies  
+# requests>=2.31.0 

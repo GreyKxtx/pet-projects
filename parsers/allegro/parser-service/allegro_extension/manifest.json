@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Allegro Parser",
+  "version": "1.0",
+  "description": "Extension for parsing data from Allegro website.",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "storage",
+    "activeTab"
+  ],
+  "background": {
+    "service_worker": "background/background.js"
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://allegro.pl/*"],
+      "js": ["content/content.js"]
+    }
+  ],
+  "host_permissions": [
+    "http://localhost:5000/*"
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "background/socket.io.min.js"
+      ],
+      "matches": ["<all_urls>"]
+    }
+  ]
+}

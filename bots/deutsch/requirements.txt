@@ -1,0 +1,6 @@
+telebotapi==0.9
+pymongo==4.2.0
+pyTelegramBotAPI==4.7.0
+dnspython==2.2.1
+schedule==1.1.0
+pytz==2022.2.1

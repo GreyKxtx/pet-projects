@@ -1,0 +1,4 @@
+# - *- coding: utf- 8 - *-
+[settings]
+token=YOUR_BOT_TOKEN_HERE
+admin_id=YOUR_TELEGRAM_ID

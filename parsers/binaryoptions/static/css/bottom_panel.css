@@ -1,0 +1,283 @@
+#bottom-panel {
+    background-color: #131722;
+    color: #ffffff;
+    padding: 20px;
+    text-align: center;
+    box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+}
+
+.tabs,
+.sub-tabs,
+.order-sub-tabs {
+    display: flex;
+    justify-content: flex-start;
+    margin-bottom: 20px;
+}
+
+.tab-button,
+.sub-tab-button,
+.order-sub-tab-button {
+    background-color: #1b1f26;
+    border: none;
+    padding: 10px 20px;
+    color: #ffffff;
+    cursor: pointer;
+    margin-right: 5px;
+    font-size: 14px;
+    border-radius: 5px;
+    position: relative;
+}
+
+
+.tab-button.active,
+.sub-tab-button.active,
+.order-sub-tab-button.active {
+    background-color: #1b1f26;
+    /* Цвет фона остается прежним */
+}
+
+
+.tab-button.active::after,
+.sub-tab-button.active::after,
+.order-sub-tab-button.active::after {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 3px;
+    background-color: #ffffff;
+    /* Белая черточка внизу */
+    position: absolute;
+    bottom: -5px;
+    /* Расстояние от нижней границы кнопки до черточки */
+    left: 0;
+}
+
+.tab-content,
+.sub-tab-content,
+.order-sub-tab-content {
+    display: none;
+}
+
+.tab-content.active,
+.sub-tab-content.active,
+.order-sub-tab-content.active {
+    display: block;
+}
+
+table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 20px 0;
+    color: #ffffff;
+}
+
+th,
+td {
+    padding: 10px;
+    text-align: left;
+}
+
+
+.hidden {
+    display: none;
+}
+
+
+#sidebar.hidden {
+    display: none;
+}
+
+
+/* Стили для кнопки Trade */
+.trade-button {
+    background-color: #1b1f26;
+    /* Фоновый цвет, такой же как у других кнопок */
+    border: none;
+    /* Убираем границу */
+    padding: 10px 20px;
+    /* Отступы */
+    color: #ffffff;
+    /* Цвет текста */
+    cursor: pointer;
+    /* Указатель для кликабельности */
+    margin-right: 5px;
+    /* Отступ справа */
+    font-size: 14px;
+    /* Размер шрифта */
+    border-radius: 5px;
+    /* Скругление углов */
+    position: relative;
+    /* Для размещения псевдоэлемента ::after */
+}
+
+/* Активное состояние для кнопки Trade */
+.trade-button.active {
+    background-color: #1b1f26;
+    /* Фоновый цвет остается прежним */
+}
+
+/* Черточка под активной кнопкой Trade */
+.trade-button.active::after {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 3px;
+    background-color: #ffffff;
+    /* Белая черточка */
+    position: absolute;
+    bottom: -5px;
+    /* Расстояние от нижней границы кнопки до черточки */
+    left: 0;
+}
+
+
+
+#bottom-panel {
+    background-color: #131722;
+    color: #ffffff;
+    padding: 20px;
+    text-align: center;
+    box-shadow: 0 0 10px rgba(0, 0, 0, 0.5);
+    display: flex;
+    flex-direction: column;
+}
+
+.tabs {
+    display: flex;
+    justify-content: flex-start;
+    margin-bottom: 10px;
+    /* Отступ между кнопками и информацией */
+}
+
+.tab-button {
+    background-color: #1b1f26;
+    border: none;
+    padding: 10px 20px;
+    color: #ffffff;
+    cursor: pointer;
+    margin-right: 5px;
+    font-size: 14px;
+    border-radius: 5px;
+    position: relative;
+}
+
+.tab-button.active {
+    background-color: #1b1f26;
+    /* Цвет фона остается прежним */
+}
+
+.tab-button.active::after {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 3px;
+    background-color: #ffffff;
+    /* Белая черточка внизу */
+    position: absolute;
+    bottom: -5px;
+    /* Расстояние от нижней границы кнопки до черточки */
+    left: 0;
+}
+
+.info-section {
+    margin: 20px 10px 20px;
+    /* Отступ между кнопками и информацией */
+    display: flex;
+    justify-content: space-between;
+}
+
+.account-info,
+.balance-info {
+    color: #ffffff;
+    font-size: 14px;
+    margin: 0;
+    /* Убираем отступы */
+}
+
+.tab-content {
+    display: none;
+}
+
+.tab-content.active {
+    display: block;
+    padding: 1px;
+}
+
+.hidden {
+    display: none;
+}
+
+
+/* Стили для активного состояния боковой панели */
+.active-sidebar {
+    /* ваши стили для активной боковой панели */
+}
+
+/* Стили для активного состояния нижней панели */
+.active-bottom-panel {
+    /* ваши стили для активной нижней панели */
+}
+
+/* Стили для скрытого состояния боковой панели */
+.hidden {
+    display: none;
+}
+
+
+.line_bottom {
+    border: none;
+    border-top: 2px solid #363A45;
+    margin: 20px 0;
+    padding: 0;
+    width: 100%;
+    max-width: 189vh;
+    margin-left: auto;
+    margin-right: auto;
+}
+
+
+
+.info-section {
+    display: flex;
+    align-items: center;
+    margin-bottom: 10px;
+}
+
+.user-name-display {
+    color: red;
+}
+
+.username {
+    border: 1px solid #fff;
+    padding: 2px 6px;
+    display: inline-block;
+    margin-left: 5px;
+    position: relative;
+}
+
+.username::before {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 10px;
+    height: 1px;
+    background-color: #fff;
+}
+
+.username::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    width: 1px;
+    height: 10px;
+    background-color: #fff;
+}
+
+.close-icon {
+    margin-left: 10px;
+    color: #fff;
+    cursor: pointer;
+    font-size: 16px;
+}

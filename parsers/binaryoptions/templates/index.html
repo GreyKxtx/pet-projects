@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Stock Details</title>
+    <link rel="stylesheet" href="../static/css/trading_panel.css">
+    <link rel="stylesheet" href="../static/css/bottom_panel.css">
+    <link rel="stylesheet" href="../static/css/style.css">
+
+</head>
+
+<body>
+
+    <nav id="ticker-tape"></nav>
+    <main style="display: flex; flex-direction: column; height: 100vh;">
+        <section id="chart-and-sidebar" style="display: flex; flex: 1;">
+            <section id="advanced-chart" style="flex-grow: 1;"></section>
+            <section id="sidebar"></section>
+        </section>
+        <section id="bottom-panel-container"></section>
+        <section id="technical-analysis"></section>
+        <section id="content-container" style="display: flex;">
+            <section id="top-stories" style="flex: 1;"></section>
+            <section id="economic-calendar" style="flex: 1;"></section>
+        </section>
+    </main>
+
+</body>
+
+<template id="technical-analysis-template">
+    <!-- TradingView Widget BEGIN -->
+    <div class="tradingview-widget-container">
+        <div class="tradingview-widget-container__widget"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-financials.js"
+            async>
+                {
+                    "isTransparent": true,
+                        "largeChartUrl": "",
+                            "displayMode": "regular",
+                                "width": "100%",
+                                    "height": "100%",
+                                        "colorTheme": "dark",
+                                            "symbol": "NASDAQ:AAPL",
+                                                "locale": "en"
+                }
+            </script>
+    </div>
+    <!-- TradingView Widget END -->
+</template>
+
+<template id="advanced-chart-template">
+    <div style="display: flex; flex-direction: column; height: 100%; width: 100%;">
+        <!-- Верхняя часть с графиком -->
+        <div style="display: flex; flex-grow: 1;">
+            <!-- TradingView Widget BEGIN -->
+            <div class="tradingview-widget-container" style="flex-grow: 1;">
+                <div id="tradingview_ae7da" style="height: 100%; width: 100%;"></div>
+                <script type="text/javascript">
+                    new TradingView.widget({
+                        autosize: true,
+                        symbol: 'NASDAQ:AAPL',
+                        interval: 'D',
+                        timezone: 'Etc/UTC',
+                        theme: 'dark',
+                        style: '1',
+                        locale: 'en',
+                        hide_side_toolbar: false,
+                        allow_symbol_change: true,
+                        withdateranges: true,
+                        details: true,
+                        hotlist: true,
+                        calendar: false,
+                        show_popup_button: true,
+                        container_id: 'tradingview_ae7da',
+                    });
+                </script>
+            </div>
+        </div>
+    </div>
+</template>
+
+<template id="bottom-panel-template">
+    <div id="bottom-panel">
+        <div class="tabs">
+            <button class="tab-button" data-target="account-manager">Account Manager</button>
+            <button class="trade-button" data-target="trade">Trade</button>
+        </div>
+        <hr class="line_bottom">
+
+        <!-- Контент вкладки Account Manager -->
+        <div id="account-manager" class="tab-content">
+            <!-- Форма входа -->
+            <div id="login-form" class="active-bottom-panel">
+                <h2>Войти</h2>
+                <a href="/login" id="login-button">Login with Deriv</a>
+            </div>
+
+            <!-- Информация об учетной записи, изначально скрыта -->
+            <div id="account-info" class="hidden">
+                <div class="info-section">
+                    <span class="account-info"> Account: <span id="user-name-display">Test</span>
+                        <a href="/logout" id="logout-button">Logout</a>
+                    </span>
+                    <span class="balance-info">Balance: <span id="balance-display">1 USD</span></span>
+                </div>
+            </div>
+            <div class="sub-tabs">
+                <button class="sub-tab-button " data-target="position">Position</button>
+                <button class="sub-tab-button" data-target="orders">Orders</button>
+                <button class="sub-tab-button" data-target="account">Account</button>
+                <button class="sub-tab-button" data-target="notification-log">Notification Log</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="position" class="sub-tab-content">
+        <table>
+            <thead>
+                <tr>
+                    <th>Symbol</th>
+                    <th>Side</th>
+                    <th>Custom</th>
+                    <th>Qty</th>
+                    <th>Avg Fill Price</th>
+                    <th>Last</th>
+                    <th>Profit</th>
+                    <th>Stop Loss</th>
+                    <th>Take Profit</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>NASDAQ:AAPL</td>
+                    <td>Buy</td>
+                    <td>Custom1</td>
+                    <td>100</td>
+                    <td>$150.00</td>
+                    <td>$152.00</td>
+                    <td>$200.00</td>
+                    <td>$145.00</td>
+                    <td>$160.00</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+
+    <div id="orders" class="sub-tab-content">
+        <div class="order-sub-tabs">
+            <button class="order-sub-tab-button " data-target="all">All</button>
+            <button class="order-sub-tab-button" data-target="working">Working</button>
+            <button class="order-sub-tab-button" data-target="inactive">Inactive</button>
+            <button class="order-sub-tab-button" data-target="filled">Filled</button>
+            <button class="order-sub-tab-button" data-target="cancelled">Cancelled</button>
+            <button class="order-sub-tab-button" data-target="rejected">Rejected</button>
+        </div>
+        <div id="all" class="order-sub-tab-content ">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Symbol</th>
+                        <th>Side</th>
+                        <th>Type</th>
+                        <th>Qty</th>
+                        <th>Limit Price</th>
+                        <th>Stop Price</th>
+                        <th>Last Execution</th>
+                        <th>Status</th>
+                        <th>Order ID</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>NASDAQ:AAPL</td>
+                        <td>Buy</td>
+                        <td>Market</td>
+                        <td>100</td>
+                        <td>$150.00</td>
+                        <td>$145.00</td>
+                        <td>$152.00</td>
+                        <td>Completed</td>
+                        <td>12345</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div id="working" class="order-sub-tab-content">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Symbol</th>
+                        <th>Side</th>
+                        <th>Type</th>
+                        <th>Qty</th>
+                        <th>Limit Price</th>
+                        <th>Stop Price</th>
+                        <th>Last Execution</th>
+                        <th>Order ID</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>NASDAQ:AAPL</td>
+                        <td>Buy</td>
+                        <td>Limit</td>
+                        <td>100</td>
+                        <td>$150.00</td>
+                        <td>$145.00</td>
+                        <td>—</td>
+                        <td>12345</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div id="inactive" class="order-sub-tab-content">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Symbol</th>
+                        <th>Side</th>
+                        <th>Type</th>
+                        <th>Qty</th>
+                        <th>Limit Price</th>
+                        <th>Stop Price</th>
+                        <th>Last Execution</th>
+                        <th>Order ID</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>NASDAQ:AAPL</td>
+                        <td>Buy</td>
+                        <td>Limit</td>
+                        <td>100</td>
+                        <td>$150.00</td>
+                        <td>$145.00</td>
+                        <td>—</td>
+                        <td>12345</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div id="filled" class="order-sub-tab-content">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Symbol</th>
+                        <th>Side</th>
+                        <th>Type</th>
+                        <th>Qty</th>
+                        <th>Limit Price</th>
+                        <th>Stop Price</th>
+                        <th>Last Execution</th>
+                        <th>Order ID</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>NASDAQ:AAPL</td>
+                        <td>Buy</td>
+                        <td>Limit</td>
+                        <td>100</td>
+                        <td>$150.00</td>
+                        <td>$145.00</td>
+                        <td>—</td>
+                        <td>12345</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div id="cancelled" class="order-sub-tab-content">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Symbol</th>
+                        <th>Side</th>
+                        <th>Type</th>
+                        <th>Qty</th>
+                        <th>Limit Price</th>
+                        <th>Stop Price</th>
+                        <th>Last Execution</th>
+                        <th>Order ID</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>NASDAQ:AAPL</td>
+                        <td>Buy</td>
+                        <td>Limit</td>
+                        <td>100</td>
+                        <td>$150.00</td>
+                        <td>$145.00</td>
+                        <td>—</td>
+                        <td>12345</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div id="rejected" class="order-sub-tab-content">
+            <table>
+                <thead>
+                    <tr>
+                        <th>Symbol</th>
+                        <th>Side</th>
+                        <th>Type</th>
+                        <th>Qty</th>
+                        <th>Limit Price</th>
+                        <th>Stop Price</th>
+                        <th>Last Execution</th>
+                        <th>Order ID</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <td>NASDAQ:AAPL</td>
+                        <td>Buy</td>
+                        <td>Limit</td>
+                        <td>100</td>
+                        <td>$150.00</td>
+                        <td>$145.00</td>
+                        <td>—</td>
+                        <td>12345</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+    </div>
+
+    <div id="account" class="sub-tab-content">
+        <table>
+            <thead>
+                <tr>
+                    <th>Title</th>
+                    <th>Balance</th>
+                    <th>Open PL</th>
+                    <th>Equity</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>Account1</td>
+                    <td>$10,000</td>
+                    <td>$500</td>
+                    <td>$10,500</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    <div id="notification-log" class="sub-tab-content">
+        <table>
+            <thead>
+                <tr>
+                    <th>Time</th>
+                    <th>Title</th>
+                    <th>Text</th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr>
+                    <td>12:00</td>
+                    <td>Alert</td>
+                    <td>Sample notification message</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
+    </div>
+
+    </div>
+</template>
+
+<template id="sidebar-template">
+    <div class="trading-form">
+        <!-- Весь контент для боковой панели здесь -->
+        <div class="header">
+            <div class="symbol">NASDAQ:GOOG, Paper Trading</div>
+            <div class="close-btn">✕</div>
+        </div>
+
+        <hr class="line">
+
+        <div class="price">
+            <button class="sell">
+                <span class="label">Sell</span><br>
+                <span class="price-value">133.177</span>
+            </button>
+            <div class="units">0.01</div>
+            <button class="buy">
+                <span class="label">Buy</span><br>
+                <span class="price-value">133.177</span>
+            </button>
+        </div>
+
+        <div class="market-limit-stop">
+            <button class="tab-button-trading-form" data-target="market">Market</button>
+            <button class="tab-button-trading-form" data-target="limit">Limit</button>
+            <button class="tab-button-trading-form" data-target="stop">Stop</button>
+        </div>
+
+        <div class="content">
+            <!-- Контент будет загружаться сюда -->
+        </div>
+
+        <!-- Шаблон для всех вкладок -->
+        <template id="universal-template">
+            <div class="units-input-group">
+                <div class="units-input">
+                    <label for="Price">Price</label>
+                    <input type="number" id="Price" value="133.3">
+                </div>
+                <div class="units-input">
+                    <label for="Ticks">Ticks</label>
+                    <input type="text" id="Ticks" value="Ask">
+                </div>
+            </div>
+
+            <div class="units-input">
+                <label for="units">Units</label>
+                <input type="number" id="units" value="5">
+            </div>
+
+            <hr class="line">
+
+            <div class="take-profit-stop-loss">
+                <div class="column">
+                    <div class="checkbox-label">
+                        <input type="checkbox" id="take-profit" class="custom-checkbox">
+                        <label for="take-profit">Take Profit</label>
+                    </div>
+                    <div class="fields">
+                        <input type="number" placeholder="Ticks" class="input-box">
+                        <input type="number" placeholder="Price" class="input-box">
+                        <input type="number" placeholder="$" class="input-box">
+                        <input type="number" placeholder="%" class="input-box">
+                    </div>
+                </div>
+                <div class="column labels-column">
+                    <div class="fields">
+                        <label>Ticks</label>
+                        <label>Price</label>
+                        <label>$</label>
+                        <label>%</label>
+                    </div>
+                </div>
+                <div class="column">
+                    <div class="checkbox-label">
+                        <input type="checkbox" id="stop-loss" class="custom-checkbox">
+                        <label for="stop-loss">Stop Loss</label>
+                    </div>
+                    <div class="fields">
+                        <input type="number" placeholder="Ticks" class="input-box">
+                        <input type="number" placeholder="Price" class="input-box">
+                        <input type="number" placeholder="$" class="input-box">
+                        <input type="number" placeholder="%" class="input-box">
+                    </div>
+                </div>
+            </div>
+
+            <div class="units-input">
+                <label for="Time">Time in force</label>
+                <input type="text" id="Time" value="Week">
+            </div>
+
+            <div class="button-container">
+                <button class="styled-button">Select any field</button>
+            </div>
+        </template>
+
+        <!-- Контент для вкладок -->
+        <div id="market-content" class="tab-content"></div>
+        <div id="limit-content" class="tab-content"></div>
+        <div id="stop-content" class="tab-content"></div>
+    </div>
+</template>
+
+<template id="symbol-info-template">
+    <div class="tradingview-widget-container">
+        <div class="tradingview-widget-container__widget"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-symbol-info.js"
+            async>
+                {
+                    "symbol": "NASDAQ:AAPL",
+                        "width": "100%",
+                            "locale": "en",
+                                "colorTheme": "light",
+                                    "isTransparent": true
+                }
+            </script>
+    </div>
+</template>
+
+<template id="top-stories-template">
+
+    <div class="tradingview-widget-container">
+        <div class="tradingview-widget-container__widget"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-timeline.js"
+            async>
+                {
+                    "feedMode": "all_symbols",
+                        "isTransparent": true,
+                            "displayMode": "adaptive",
+                                "width": "100%",
+                                    "height": "100%",
+                                        "colorTheme": "dark",
+                                            "locale": "en"
+                }
+            </script>
+    </div>
+
+</template>
+
+<template id="economic-calendar-template">
+
+    <div class="tradingview-widget-container">
+        <div class="tradingview-widget-container__widget"></div>
+        <script type="text/javascript" src="https://s3.tradingview.com/external-embedding/embed-widget-events.js" async>
+            {
+                "width": "100%",
+                    "height": "100%",
+                        "colorTheme": "dark",
+                            "isTransparent": true,
+                                "locale": "en",
+                                    "importanceFilter": "-1,0,1",
+                                        "countryFilter": "ar,au,br,ca,cn,fr,de,in,id,it,jp,kr,mx,ru,sa,za,tr,gb,us,eu"
+            }
+        </script>
+    </div>
+
+</template>
+
+<script type="text/javascript" src="https://s3.tradingview.com/tv.js"></script>
+<script src="../static/script/bottom_panel.js"></script>
+<script src="../static/script/get_symbol.js"></script>
+<script src="../static/script/trading_panel.js"></script>
+
+
+</html>

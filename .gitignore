@@ -1,0 +1,25 @@
+# секреты и окружение
+.env
+*.env
+settings.ini
+# данные/runtime
+chatIds.json
+*.db
+*.log
+accounts.txt
+sender.txt
+# python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+# ide
+.idea/
+.vscode/
+# virtualenvs / build / os
+.venv/
+dist/
+build/
+.DS_Store
+VITE_*.local
+ebay.yaml

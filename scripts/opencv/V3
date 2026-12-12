@@ -1,0 +1,779 @@
+import os
+import sys
+import logging
+import cv2
+import torch
+import clip
+import numpy as np
+from PIL import Image
+from skimage.feature import hog
+from sklearn.cluster import DBSCAN
+from sklearn.decomposition import PCA
+import pickle
+from PyQt5.QtCore import QThread, pyqtSignal, Qt
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import (
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QLabel, QPushButton,
+    QFileDialog, QTextEdit, QFrame, QSizePolicy, QGraphicsDropShadowEffect,
+    QListWidget, QSplitter, QProgressBar
+)
+import matplotlib.pyplot as plt
+import csv
+
+# 1. Настройка Логирования
+def setup_logger(log_file='video_processing.log'):
+    logger = logging.getLogger('VideoProcessingLogger')
+    logger.setLevel(logging.DEBUG)
+
+    # Проверяем, не добавлен ли уже обработчик
+    if not logger.handlers:
+        # Создание обработчика для записи в файл
+        fh = logging.FileHandler(log_file)
+        fh.setLevel(logging.DEBUG)
+
+        # Создание обработчика для вывода в консоль
+        ch = logging.StreamHandler()
+        ch.setLevel(logging.INFO)
+
+        # Создание формата логов
+        formatter = logging.Formatter('%(asctime)s - %(levelname)s - %(message)s')
+        fh.setFormatter(formatter)
+        ch.setFormatter(formatter)
+
+        # Добавление обработчиков к логгеру
+        logger.addHandler(fh)
+        logger.addHandler(ch)
+
+    return logger
+
+logger = setup_logger()
+
+# 2. Функции для Управления Директориями
+def create_output_dir(target_video_path):
+    """
+    Создание директории для сохранения результатов обработки.
+    """
+    base_dir = 'output'
+    video_name = os.path.splitext(os.path.basename(target_video_path))[0]
+    output_dir = os.path.join(base_dir, video_name)
+    os.makedirs(output_dir, exist_ok=True)
+    return output_dir
+
+def create_clip_dir(output_dir, start_time, end_time):
+    """
+    Создание поддиректории для каждого клипа.
+    """
+    clip_dir_name = f"{format_time(start_time)}_to_{format_time(end_time)}"
+    clip_dir = os.path.join(output_dir, clip_dir_name)
+    os.makedirs(clip_dir, exist_ok=True)
+    return clip_dir
+
+def format_time(seconds):
+    """
+    Форматирование времени из секунд в строку формата ЧЧ-ММ-СС.
+    """
+    hours = int(seconds // 3600)
+    minutes = int((seconds % 3600) // 60)
+    secs = int(seconds % 60)
+    return f"{hours:02d}-{minutes:02d}-{secs:02d}"
+
+# 3. Класс для Видеообработки
+class VideoSearcher:
+    def __init__(self, config):
+        # Настройка параметров из конфигурации или использование значений по умолчанию
+        self.similarity_threshold = config.get('SIMILARITY_THRESHOLD', 0.7) # 0.66
+        self.sequence_length = config.get('SEQUENCE_LENGTH', 16)
+        self.sequence_step = config.get('SEQUENCE_STEP', 4)
+        self.pca_components = config.get('PCA_COMPONENTS', 20)
+        self.hog_resize_dim = config.get('HOG_RESIZE_DIM', (128, 128))
+        self.hog_pixels_per_cell = config.get('HOG_PIXELS_PER_CELL', (8, 8))
+        self.hog_cells_per_block = config.get('HOG_CELLS_PER_BLOCK', (2, 2))
+        self.hog_orientations = config.get('HOG_ORIENTATIONS', 9)
+        self.combined_similarity_weights = config.get('COMBINED_SIMILARITY_WEIGHTS', (0.8, 0.2))
+
+        # Загрузка модели CLIP
+        self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.model, self.preprocess = clip.load("ViT-B/32", device=self.device)
+        self.model.eval()
+        logger.info("Модель CLIP загружена.")
+
+    def extract_reference_embeddings(self, video_path, save_path=None):
+        """
+        Извлечение эмбеддингов из эталонного видео и сохранение их.
+        """
+        clip_embeddings = []
+        hog_embeddings = []
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            logger.error(f"Не удалось открыть эталонное видео: {video_path}")
+            return None, None
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30
+        total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
+        logger.info(f"Извлечение эмбеддингов из эталонного видео: {video_path}, количество кадров: {total_frames}")
+
+        frames = []
+        frame_count = 0
+
+        while cap.isOpened():
+            ret, frame = cap.read()
+            if not ret:
+                break
+            # Применяем улучшение качества кадра
+            frame = self.enhance_frame(frame)
+            frames.append(frame)
+            frame_count += 1
+            if len(frames) == self.sequence_length:
+                clip_embedding = self.get_sequence_embedding(frames)
+                hog_embedding = self.get_hog_embedding(frames)
+                logger.debug(f"Appending clip_embedding shape: {clip_embedding.shape}, hog_embedding shape: {hog_embedding.shape}")
+                clip_embeddings.append(clip_embedding)
+                hog_embeddings.append(hog_embedding)
+                frames = frames[self.sequence_step:]  # Сдвиг окна
+        cap.release()
+        if clip_embeddings:
+            reference_clip_embeddings = torch.stack(clip_embeddings)
+            reference_hog_embeddings = torch.stack(hog_embeddings)
+            logger.info(f"Reference Clip Embeddings Shape: {reference_clip_embeddings.shape}")  # [num_sequences, 512]
+            logger.info(f"Reference HOG Embeddings Shape: {reference_hog_embeddings.shape}")  # [num_sequences, 8100] при pixels_per_cell=(8,8), resize_dim=(128,128)
+        else:
+            reference_clip_embeddings = torch.empty(0)
+            reference_hog_embeddings = torch.empty(0)
+        if save_path:
+            # Создаём директорию, если её нет
+            os.makedirs(os.path.dirname(save_path), exist_ok=True)
+            torch.save({
+                'clip': reference_clip_embeddings,
+                'hog': reference_hog_embeddings
+            }, save_path)
+            logger.info(f"Эмбеддинги эталонного видео сохранены в {save_path}")
+        return reference_clip_embeddings, reference_hog_embeddings
+
+    def reduce_hog_dimensionality(self, reference_hog_embeddings, save_pca_path=None):
+        """
+        Применение PCA для снижения размерности HOG признаков и сохранение объекта PCA.
+        """
+        pca = PCA(n_components=self.pca_components)
+        reference_hog_embeddings_np = reference_hog_embeddings.cpu().numpy()
+        pca.fit(reference_hog_embeddings_np)
+        reference_hog_reduced = torch.tensor(pca.transform(reference_hog_embeddings_np)).to(self.device)
+        logger.info(f"Reference HOG Embeddings reduced to shape: {reference_hog_reduced.shape}")
+
+        if save_pca_path:
+            os.makedirs(os.path.dirname(save_pca_path), exist_ok=True)
+            with open(save_pca_path, 'wb') as f:
+                pickle.dump(pca, f)
+            logger.info(f"PCA объект сохранен в {save_pca_path}")
+
+        return reference_hog_reduced, pca
+
+    def get_video_duration(self, video_path):
+        """
+        Получение длительности видео в секундах.
+        """
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            logger.error(f"Не удалось открыть видео: {video_path}")
+            return 0
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30  # Проверка на нулевое значение fps
+        total_frames = cap.get(cv2.CAP_PROP_FRAME_COUNT)
+        duration = total_frames / fps
+        cap.release()
+        logger.info(f"Длительность видео {video_path}: {duration:.2f} секунд.")
+        return duration
+
+    def get_video_fps(self, video_path):
+        """
+        Получение количества кадров в секунду (FPS) видео.
+        """
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            logger.error(f"Не удалось открыть видео: {video_path}")
+            return 30  # Возвращаем значение по умолчанию
+        fps = cap.get(cv2.CAP_PROP_FPS) or 30  # Проверка на нулевое значение fps
+        cap.release()
+        return fps
+
+    def save_video_clip(self, video_path, start_time, end_time, output_path, fps):
+        """
+        Сохранение фрагмента видео между start_time и end_time в output_path.
+        """
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            logger.error(f"Не удалось открыть видео для сохранения клипа: {video_path}")
+            return
+        width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+        height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+
+        # Инициализация записи видео
+        fourcc = cv2.VideoWriter_fourcc(*'mp4v')
+        out = cv2.VideoWriter(output_path, fourcc, int(fps), (width, height))
+
+        start_frame = int(start_time * fps)
+        end_frame = int(end_time * fps)
+
+        cap.set(cv2.CAP_PROP_POS_FRAMES, start_frame)
+        for _ in range(end_frame - start_frame + 1):
+            ret, frame = cap.read()
+            if not ret:
+                break
+            out.write(frame)
+
+        cap.release()
+        out.release()
+        logger.info(f"Фрагмент видео сохранен: {output_path}")
+
+    def enhance_frame(self, frame):
+        """
+        Улучшение качества кадра путем повышения контрастности с использованием CLAHE.
+        """
+        # Преобразуем кадр в цветовое пространство LAB
+        lab = cv2.cvtColor(frame, cv2.COLOR_BGR2LAB)
+        l, a, b = cv2.split(lab)
+
+        # Применение CLAHE к каналу L
+        clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+        cl = clahe.apply(l)
+
+        # Объединение каналов
+        enhanced_lab = cv2.merge((cl, a, b))
+        enhanced_frame = cv2.cvtColor(enhanced_lab, cv2.COLOR_LAB2BGR)
+
+        return enhanced_frame
+
+    def get_hog_features(self, frame):
+        """
+        Получение HOG признаков из кадра с изменением размера.
+        """
+        resized_frame = cv2.resize(frame, self.hog_resize_dim)
+        gray = cv2.cvtColor(resized_frame, cv2.COLOR_BGR2GRAY)
+        hog_features = hog(
+            gray,
+            pixels_per_cell=self.hog_pixels_per_cell,
+            cells_per_block=self.hog_cells_per_block,
+            orientations=self.hog_orientations,
+            visualize=False,
+            feature_vector=True
+        )
+        logger.debug(f"HOG features length: {len(hog_features)}")
+        return hog_features
+
+    def get_sequence_embedding(self, sequence_frames):
+        """
+        Получение усреднённого эмбеддинга для последовательности кадров с использованием CLIP.
+        """
+        images_preprocessed = torch.stack([self.preprocess(Image.fromarray(frame)) for frame in sequence_frames]).to(self.device)
+        with torch.no_grad():
+            embeddings = self.model.encode_image(images_preprocessed)
+        sequence_embedding = embeddings.mean(dim=0)  # Среднее по последовательности
+        # Нормализация эмбеддинга
+        sequence_embedding = sequence_embedding / sequence_embedding.norm()
+        return sequence_embedding
+
+    def get_hog_embedding(self, sequence_frames):
+        """
+        Получение усреднённых HOG признаков для последовательности кадров.
+        """
+        hog_features = [self.get_hog_features(frame) for frame in sequence_frames]
+        hog_embedding = np.mean(hog_features, axis=0)
+        hog_embedding = torch.tensor(hog_embedding).to(self.device)
+        # Нормализация HOG признаков
+        hog_embedding = hog_embedding / hog_embedding.norm()
+        logger.debug(f"HOG embedding size: {hog_embedding.shape}")
+        return hog_embedding
+
+    def cluster_matches(self, matches, merge_threshold=5):
+        """
+        Кластеризация совпадений с использованием DBSCAN для объединения близких по времени совпадений.
+        """
+        if not matches:
+            return []
+        times = np.array([match[0] for match in matches]).reshape(-1, 1)
+        clustering = DBSCAN(eps=merge_threshold, min_samples=1).fit(times)
+        labels = clustering.labels_
+        clusters = {}
+        for label, match in zip(labels, matches):
+            if label not in clusters:
+                clusters[label] = []
+            clusters[label].append(match)
+        # Возвращаем среднее время каждого кластера
+        clustered_matches = [(np.mean([m[0] for m in cluster]), np.mean([m[1] for m in cluster])) for cluster in clusters.values()]
+        return clustered_matches
+
+    def find_best_match_in_range(self, video_path, reference_clip_embeddings, reference_hog_embeddings_reduced, start_time,
+                                 end_time, fps, pca):
+        """
+        Поиск лучшего совпадения в заданном диапазоне времени целевого видео.
+        """
+        cap = cv2.VideoCapture(video_path)
+        if not cap.isOpened():
+            logger.error(f"Не удалось открыть видео для поиска совпадений: {video_path}")
+            return None, start_time, 0.0
+        cap.set(cv2.CAP_PROP_POS_MSEC, start_time * 1000)
+
+        best_frame = None
+        best_similarity = 0
+        best_frame_time = start_time
+
+        frames = []
+        frame_times = []
+
+        while cap.isOpened():
+            ret, frame = cap.read()
+            if not ret:
+                break
+
+            current_time = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+            if current_time > end_time:
+                break
+
+            # Применяем улучшение качества кадра
+            frame = self.enhance_frame(frame)
+            frames.append(frame)
+            frame_times.append(current_time)
+
+            if len(frames) == self.sequence_length:
+                sequence_embedding = self.get_sequence_embedding(frames)
+                hog_embedding = self.get_hog_embedding(frames)
+
+                # Применение PCA к HOG эмбеддингу целевой последовательности
+                hog_embedding_np = hog_embedding.cpu().numpy().reshape(1, -1)
+                hog_embedding_reduced_np = pca.transform(hog_embedding_np)
+                hog_embedding_reduced = torch.tensor(hog_embedding_reduced_np).to(self.device)
+                # Нормализация HOG эмбеддинга после PCA
+                hog_embedding_reduced = hog_embedding_reduced / hog_embedding_reduced.norm()
+
+                # Вычисление косинусного сходства для CLIP
+                cosine_sim = torch.nn.functional.cosine_similarity(sequence_embedding.unsqueeze(0),
+                                                                   reference_clip_embeddings, dim=1)
+
+                # Вычисление косинусного сходства для HOG
+                hog_cosine_sim = torch.nn.functional.cosine_similarity(hog_embedding_reduced,
+                                                                       reference_hog_embeddings_reduced, dim=1)
+
+                # Комбинированная схожесть
+                combined_similarity = self.combined_similarity_weights[0] * cosine_sim + \
+                                       self.combined_similarity_weights[1] * hog_cosine_sim
+
+                max_similarity, _ = torch.max(combined_similarity, dim=0)
+                similarity_value = max_similarity.item()
+
+                if similarity_value > best_similarity:
+                    best_similarity = similarity_value
+                    best_frame = frames[self.sequence_length // 2]  # Берём средний кадр последовательности
+                    best_frame_time = frame_times[self.sequence_length // 2]
+
+                frames = frames[self.sequence_step:]  # Сдвиг окна
+                frame_times = frame_times[self.sequence_step:]
+        cap.release()
+        return best_frame, best_frame_time, best_similarity * 100
+
+    def process_video_sequences(self, target_video_path, reference_clip_embeddings, reference_hog_embeddings_reduced, pca,
+                                ad_duration, merge_threshold=5, output_all=True):
+        """
+        Обработка целевого видео для поиска совпадений с эталонным видео.
+        """
+        output_dir = create_output_dir(target_video_path)
+        fps = self.get_video_fps(target_video_path)
+        total_frames = int(cv2.VideoCapture(target_video_path).get(cv2.CAP_PROP_FRAME_COUNT))
+        logger.info(f"Обработка видео {target_video_path}, количество кадров: {total_frames}")
+
+        matches = []
+        cap = cv2.VideoCapture(target_video_path)
+        if not cap.isOpened():
+            logger.error(f"Не удалось открыть целевое видео для чтения: {target_video_path}")
+            return
+
+        frames = []
+        frame_times = []
+        frame_count = 0
+
+        while cap.isOpened():
+            ret, frame = cap.read()
+            if not ret:
+                break
+            # Применяем улучшение качества кадра
+            frame = self.enhance_frame(frame)
+            frames.append(frame)
+            current_time = cap.get(cv2.CAP_PROP_POS_MSEC) / 1000.0
+            frame_times.append(current_time)
+            frame_count += 1
+
+            if len(frames) == self.sequence_length:
+                sequence_embedding = self.get_sequence_embedding(frames)
+                hog_embedding = self.get_hog_embedding(frames)
+
+                # Применение PCA к HOG эмбеддингу целевой последовательности
+                hog_embedding_np = hog_embedding.cpu().numpy().reshape(1, -1)
+                hog_embedding_reduced_np = pca.transform(hog_embedding_np)
+                hog_embedding_reduced = torch.tensor(hog_embedding_reduced_np).to(self.device)
+                # Нормализация HOG эмбеддинга после PCA
+                hog_embedding_reduced = hog_embedding_reduced / hog_embedding_reduced.norm()
+
+                # Вычисление косинусного сходства для CLIP
+                cosine_sim = torch.nn.functional.cosine_similarity(sequence_embedding.unsqueeze(0),
+                                                                   reference_clip_embeddings, dim=1)
+
+                # Вычисление косинусного сходства для HOG
+                hog_cosine_sim = torch.nn.functional.cosine_similarity(hog_embedding_reduced,
+                                                                       reference_hog_embeddings_reduced, dim=1)
+
+                # Комбинированная схожесть
+                combined_similarity = self.combined_similarity_weights[0] * cosine_sim + \
+                                       self.combined_similarity_weights[1] * hog_cosine_sim
+
+                max_similarity, _ = torch.max(combined_similarity, dim=0)
+                similarity_value = max_similarity.item()
+
+                logger.debug(f"Схожесть последовательности начиная с {frame_times[0]:.2f} сек: {similarity_value:.4f}")
+
+                if similarity_value > self.similarity_threshold:
+                    match_time = frame_times[0]
+                    matches.append((match_time, similarity_value * 100))
+                    logger.info(f"Найдено совпадение на {match_time:.2f} секундах с {similarity_value * 100:.2f}% схожести")
+                frames = frames[self.sequence_step:]  # Сдвиг окна
+                frame_times = frame_times[self.sequence_step:]
+
+        cap.release()
+
+        if not matches:
+            logger.warning("Совпадений не найдено.")
+            return
+
+        if not output_all:
+            # Выбираем только самое лучшее совпадение
+            matches = [max(matches, key=lambda x: x[1])]
+
+        merged_intervals = self.cluster_matches(matches, merge_threshold)
+
+        # Сохранение совпадений в CSV-файл
+        csv_path = os.path.join(output_dir, 'matches.csv')
+        with open(csv_path, mode='w', newline='', encoding='utf-8') as csv_file:
+            writer = csv.writer(csv_file)
+            writer.writerow(['Start Time (s)', 'Similarity (%)'])
+            for match_start_time, similarity in merged_intervals:
+                writer.writerow([f"{match_start_time:.2f}", f"{similarity:.2f}"])
+        logger.info(f"Совпадения сохранены в CSV-файл: {csv_path}")
+
+        # Визуализация совпадений
+        match_times = [match[0] for match in merged_intervals]
+        similarities = [match[1] for match in merged_intervals]
+
+        plt.figure(figsize=(10, 6))
+        plt.bar(match_times, similarities, width=self.sequence_step / 2, align='center', alpha=0.7, color='g')
+        plt.xlabel('Время совпадения (сек)')
+        plt.ylabel('Схожесть (%)')
+        plt.title('Распределение совпадений по времени')
+        plt.grid(True)
+        plot_path = os.path.join(output_dir, 'matches_distribution.png')
+        plt.savefig(plot_path)
+        plt.close()
+        logger.info(f"Визуализация совпадений сохранена: {plot_path}")
+
+        # Сохранение клипов и скриншотов
+        for match_start_time, similarity in merged_intervals:
+            start_time = max(0, match_start_time - ad_duration / 2)
+            end_time = min(start_time + ad_duration, self.get_video_duration(target_video_path))
+
+            clip_dir = create_clip_dir(output_dir, start_time, end_time)
+            clip_path = os.path.join(clip_dir, f'clip_{format_time(start_time)}_to_{format_time(end_time)}.mp4')
+            screenshot_path = os.path.join(clip_dir, f'screenshot_{format_time(start_time)}.jpg')
+
+            try:
+                self.save_video_clip(target_video_path, start_time, end_time, clip_path, fps)
+            except Exception as e:
+                logger.error(f"Ошибка при сохранении клипа: {e}")
+                continue
+
+            best_frame, best_frame_time, best_similarity = self.find_best_match_in_range(
+                video_path=target_video_path,
+                reference_clip_embeddings=reference_clip_embeddings,
+                reference_hog_embeddings_reduced=reference_hog_embeddings_reduced,
+                start_time=start_time,
+                end_time=end_time,
+                fps=fps,
+                pca=pca
+            )
+            if best_frame is not None:
+                try:
+                    cv2.imwrite(screenshot_path, best_frame)
+                    logger.info(f"Сохранен скриншот: {screenshot_path} с {best_similarity:.2f}% схожести")
+                except Exception as e:
+                    logger.error(f"Ошибка при сохранении скриншота: {e}")
+
+        logger.info("Обработка видео завершена.")
+
+# 4. Класс Потоков для Асинхронной Обработки
+class WorkerThread(QThread):
+    log_signal = pyqtSignal(str)
+    progress_signal = pyqtSignal(int, int)  # (текущее видео, всего видео)
+
+    def __init__(self, segment_video_path, main_video_paths, config):
+        super().__init__()
+        self.segment_video_path = segment_video_path
+        self.main_video_paths = main_video_paths
+        self.config = config
+
+    def run(self):
+        try:
+            self.log_signal.emit("WorkerThread started")
+            searcher = VideoSearcher(self.config)
+
+            # Извлечение и обработка эмбеддингов из эталонного видео
+            reference_clip_embeddings, reference_hog_embeddings = searcher.extract_reference_embeddings(
+                video_path=self.segment_video_path,
+                save_path=None  # Укажите путь для сохранения, если необходимо
+            )
+            if reference_clip_embeddings is None or reference_hog_embeddings is None:
+                self.log_signal.emit(f"Не удалось извлечь эмбеддинги из видео: {self.segment_video_path}")
+                return
+
+            # Снижение размерности HOG
+            reference_hog_embeddings_reduced, pca = searcher.reduce_hog_dimensionality(
+                reference_hog_embeddings,
+                save_pca_path=None  # Укажите путь для сохранения PCA, если необходимо
+            )
+
+            # Получение длительности эталонного видео
+            ad_duration = searcher.get_video_duration(self.segment_video_path)
+
+            total_videos = len(self.main_video_paths)
+            for i, main_video_path in enumerate(self.main_video_paths, start=1):
+                self.log_signal.emit(f"Обработка видео {i} из {total_videos}: {main_video_path}")
+
+                # Обработка целевого видео
+                searcher.process_video_sequences(
+                    target_video_path=main_video_path,
+                    reference_clip_embeddings=reference_clip_embeddings,
+                    reference_hog_embeddings_reduced=reference_hog_embeddings_reduced,
+                    pca=pca,
+                    ad_duration=ad_duration,
+                    merge_threshold=10,
+                    output_all=True
+                )
+
+                self.progress_signal.emit(i, total_videos)
+        except Exception as e:
+            logger.error(f"Error in WorkerThread: {e}")
+            self.log_signal.emit(f"Ошибка: {e}")
+
+# 5. Класс GUI
+class MainScreen(QMainWindow):
+    def __init__(self):
+        super().__init__()
+        self.main_video_paths = []  # Инициализируем как список
+        self.search_video_path = None
+        self.config = {
+            "SIMILARITY_THRESHOLD": 0.7,
+            "SEQUENCE_LENGTH": 16,
+            "SEQUENCE_STEP": 4,
+            "PCA_COMPONENTS": 20,
+            "HOG_RESIZE_DIM": (128, 128),
+            "HOG_PIXELS_PER_CELL": (8, 8),
+            "HOG_CELLS_PER_BLOCK": (2, 2),
+            "HOG_ORIENTATIONS": 9,
+            "COMBINED_SIMILARITY_WEIGHTS": (0.8, 0.2)
+        }
+        self.create_main_screen()
+
+    def create_main_screen(self):
+        main_widget = QWidget()
+        main_layout = QVBoxLayout(main_widget)
+
+        main_widget.setStyleSheet("background-color: #2E3440;")
+
+        # Центральный блок
+        center_frame = QFrame()
+        center_layout = QVBoxLayout()
+        center_layout.setAlignment(Qt.AlignTop)
+        center_layout.setSpacing(15)
+        center_frame.setLayout(center_layout)
+
+        center_frame.setMinimumSize(600, 400)
+        center_frame.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
+        center_frame.setStyleSheet("background-color: #434C5E; border-radius: 10px;")
+
+        welcome_label = QLabel("Обработка видео")
+        welcome_label.setStyleSheet("color: #ECEFF4; font-size: 24px; font-weight: bold;")
+        center_layout.addWidget(welcome_label)
+
+        self.select_main_video_button = QPushButton("Выбрать папку с основными видео")
+        self.select_main_video_button.setStyleSheet(
+            "color: #ECEFF4; background-color: #5E81AC; padding: 10px; border-radius: 5px; font-size: 16px;")
+        self.select_main_video_button.clicked.connect(self.select_main_video_folder)
+        center_layout.addWidget(self.select_main_video_button)
+
+        self.main_video_label = QLabel("Основные видео: не выбраны")
+        self.main_video_label.setStyleSheet("color: #ECEFF4; font-size: 14px;")
+        center_layout.addWidget(self.main_video_label)
+
+        self.select_search_video_button = QPushButton("Выбрать видео для поиска")
+        self.select_search_video_button.setStyleSheet(
+            "color: #ECEFF4; background-color: #5E81AC; padding: 10px; border-radius: 5px; font-size: 16px;")
+        self.select_search_video_button.clicked.connect(self.select_search_video)
+        center_layout.addWidget(self.select_search_video_button)
+
+        self.search_video_label = QLabel("Видео для поиска: не выбрано")
+        self.search_video_label.setStyleSheet("color: #ECEFF4; font-size: 14px;")
+        center_layout.addWidget(self.search_video_label)
+
+        self.start_search_button = QPushButton("Начать поиск")
+        self.start_search_button.setStyleSheet(
+            "color: #ECEFF4; background-color: #A3BE8C; padding: 12px; border-radius: 5px; font-size: 16px;")
+        self.start_search_button.clicked.connect(self.start_search)
+        center_layout.addWidget(self.start_search_button)
+
+        # Прогресс-бар
+        self.progress_bar = QProgressBar()
+        self.progress_bar.setMaximum(100)
+        center_layout.addWidget(self.progress_bar)
+
+        # Строка состояния для отображения текущего видео
+        self.status_label = QLabel("Статус: Готов")
+        self.status_label.setStyleSheet("color: #D8DEE9; font-size: 14px;")
+        center_layout.addWidget(self.status_label)
+
+        main_layout.addWidget(center_frame)
+
+        # Создаем QSplitter для размещения списков на одном уровне
+        lists_splitter = QSplitter(Qt.Horizontal)
+
+        # Добавляем список основных видео в левую часть QSplitter
+        main_videos_frame = QFrame()
+        main_videos_layout = QVBoxLayout(main_videos_frame)
+
+        main_videos_label = QLabel("Основные видео")
+        main_videos_label.setStyleSheet("color: #D8DEE9; font-size: 16px;")
+        main_videos_layout.addWidget(main_videos_label)
+
+        self.file_list_widget = QListWidget()
+        self.file_list_widget.setStyleSheet("background-color: #4C566A; color: #ECEFF4; font-size: 14px; border: none;")
+        self.file_list_widget.setMinimumHeight(200)
+        self.file_list_widget.itemDoubleClicked.connect(self.set_video_from_list)
+        main_videos_layout.addWidget(self.file_list_widget)
+
+        lists_splitter.addWidget(main_videos_frame)
+
+        # Добавляем список видео для поиска в правую часть QSplitter
+        search_videos_frame = QFrame()
+        search_videos_layout = QVBoxLayout(search_videos_frame)
+
+        search_video_label = QLabel("Видео для поиска")
+        search_video_label.setStyleSheet("color: #D8DEE9; font-size: 16px;")
+        search_videos_layout.addWidget(search_video_label)
+
+        self.search_video_list_widget = QListWidget()
+        self.search_video_list_widget.setStyleSheet(
+            "background-color: #4C566A; color: #ECEFF4; font-size: 14px; border: none;")
+        self.search_video_list_widget.setMinimumHeight(200)
+        self.search_video_list_widget.itemDoubleClicked.connect(self.set_video_from_list)
+        search_videos_layout.addWidget(self.search_video_list_widget)
+
+        lists_splitter.addWidget(search_videos_frame)
+
+        # Добавляем QSplitter в основной макет
+        main_layout.addWidget(lists_splitter)
+
+        # Консоль внизу
+        self.console_output = QTextEdit()
+        self.console_output.setStyleSheet("""
+            background-color: #3B4252; 
+            color: #ECEFF4; 
+            border-radius: 10px; 
+            border: 1px solid #4C566A;
+            padding: 10px;
+            font-family: 'Courier New', Courier, monospace; 
+            font-size: 14px; 
+        """)
+        self.console_output.setFixedHeight(250)
+        self.console_output.setReadOnly(True)
+
+        shadow_effect = QGraphicsDropShadowEffect()
+        shadow_effect.setBlurRadius(10)
+        shadow_effect.setXOffset(2)
+        shadow_effect.setYOffset(2)
+        shadow_effect.setColor(QColor(0, 0, 0, 160))
+        self.console_output.setGraphicsEffect(shadow_effect)
+
+        main_layout.addWidget(self.console_output)
+
+        self.setCentralWidget(main_widget)
+
+    def load_files_from_folder(self, folder_path):
+        self.file_list_widget.clear()
+        self.main_video_paths = []  # Инициализируем как пустой список
+        for root, dirs, files in os.walk(folder_path):
+            for file in files:
+                if file.lower().endswith(('.mp4', '.avi', '.mov')):
+                    full_path = os.path.join(root, file)
+                    self.main_video_paths.append(full_path)
+                    self.file_list_widget.addItem(full_path)
+
+    def select_main_video_folder(self):
+        folder_path = QFileDialog.getExistingDirectory(self, "Выберите папку с основными видео")
+        if folder_path:
+            self.load_files_from_folder(folder_path)
+            if self.main_video_paths:
+                main_videos_display = ', '.join([os.path.basename(path) for path in self.main_video_paths[:5]])
+                if len(self.main_video_paths) > 5:
+                    main_videos_display += ', ...'
+                self.main_video_label.setText(f"Основные видео: {main_videos_display}")
+            else:
+                self.main_video_label.setText("Основные видео: не выбраны")
+
+    def select_search_video(self):
+        file_path, _ = QFileDialog.getOpenFileName(self, "Выберите видео для поиска", "", "Видео (*.mp4 *.avi *.mov)")
+        if file_path:
+            self.search_video_path = file_path
+            self.search_video_label.setText(f"Видео для поиска: {os.path.basename(file_path)}")
+            self.search_video_list_widget.clear()
+            self.search_video_list_widget.addItem(file_path)
+
+    def set_video_from_list(self, item):
+        """
+        Устанавливает выбранное видео из списка как основное или видео для поиска.
+        """
+        file_path = item.text()
+        if self.search_video_path:
+            # Если уже выбрано видео для поиска, добавляем как основное
+            self.main_video_paths.append(file_path)
+            main_videos_display = ', '.join([os.path.basename(path) for path in self.main_video_paths[:5]])
+            if len(self.main_video_paths) > 5:
+                main_videos_display += ', ...'
+            self.main_video_label.setText(f"Основные видео: {main_videos_display}")
+            self.file_list_widget.addItem(file_path)
+        else:
+            # Устанавливаем как видео для поиска
+            self.search_video_path = file_path
+            self.search_video_label.setText(f"Видео для поиска: {os.path.basename(file_path)}")
+            self.search_video_list_widget.clear()
+            self.search_video_list_widget.addItem(file_path)
+
+    def start_search(self):
+        if self.main_video_paths and self.search_video_path:
+            self.append_log(f"Запуск поиска: {os.path.basename(self.search_video_path)} в {len(self.main_video_paths)} видео(ах).")
+            self.worker = WorkerThread(self.search_video_path, self.main_video_paths, self.config)
+            self.worker.log_signal.connect(self.append_log)
+            self.worker.progress_signal.connect(self.update_progress)  # Подключаем сигнал прогресса
+            self.worker.start()
+        else:
+            self.append_log("Пожалуйста, выберите как минимум одно основное видео и одно видео для поиска.")
+
+    def append_log(self, message):
+        self.console_output.append(message)
+
+    def update_progress(self, current_video, total_videos):
+        progress = int((current_video / total_videos) * 100)
+        self.progress_bar.setValue(progress)
+        self.status_label.setText(f"Статус: Обработка видео {current_video} из {total_videos}")
+
+# 6. Запуск Приложения
+def main():
+    app = QApplication(sys.argv)
+    main_screen = MainScreen()
+    main_screen.setWindowTitle("Video Processing Application")
+    main_screen.resize(1200, 800)
+    main_screen.show()
+    sys.exit(app.exec_())
+
+if __name__ == "__main__":
+    main()
